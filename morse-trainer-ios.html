@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Morse Trainer" />
+  <title>Morse Trainer iOS</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --err: #ef4444;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      min-height: 100vh; display: flex; flex-direction: column; align-items: center;
+      padding: calc(16px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom));
+      transition: background 80ms ease;
+    }
+    body.flash { background: #1d4ed8; }
+    .app { width: 100%; max-width: 540px; display: flex; flex-direction: column; gap: 14px; }
+    header { display: flex; justify-content: space-between; align-items: center; }
+    h1 { font-size: 1.3rem; margin: 0; }
+    .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    button {
+      border: 0; border-radius: 12px; padding: 11px 12px;
+      background: var(--card); color: var(--text); font-weight: 600; cursor: pointer;
+    }
+    button.active { background: var(--accent); color: #0f172a; }
+    .card {
+      background: var(--card); border-radius: 16px; padding: 16px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .big-char { font-size: 3rem; text-align: center; font-weight: 800; letter-spacing: 4px; }
+    .morse-view { font-size: 2rem; text-align: center; color: var(--accent); min-height: 40px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .row > * { flex: 1; }
+    input {
+      width: 100%; padding: 12px; border-radius: 12px; border: 1px solid #334155;
+      background: #0f172a; color: var(--text); font-size: 1rem;
+    }
+    .pad {
+      height: 132px; border-radius: 18px; background: #0284c7; color: white;
+      font-size: 1.15rem; font-weight: 700; user-select: none; -webkit-user-select: none; touch-action: manipulation;
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 8px; }
+    .tile {
+      background: #0f172a; border-radius: 10px; padding: 8px; text-align: center; cursor: pointer;
+      border: 1px solid #334155;
+    }
+    .tile strong { display: block; font-size: 1.1rem; }
+    .tile span { color: var(--accent); font-size: 0.85rem; }
+    .status { text-align: center; font-weight: 600; min-height: 22px; }
+    .ok { color: var(--ok); }
+    .err { color: var(--err); }
+    .muted { color: var(--muted); font-size: 0.88rem; line-height: 1.35; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>Morse Trainer iOS</h1>
+      <span class="muted" id="score">Score: 0</span>
+    </header>
+
+    <div class="tabs">
+      <button class="active" data-tab="learn">Apprendre</button>
+      <button data-tab="quiz">Quiz Audio</button>
+      <button data-tab="key">Manipuler</button>
+    </div>
+
+    <section id="tab-learn" class="card">
+      <div class="row">
+        <button id="prevChar">←</button>
+        <button id="playCurrent">Écouter</button>
+        <button id="nextChar">→</button>
+      </div>
+      <div class="big-char" id="learnChar">A</div>
+      <div class="morse-view" id="learnMorse">.-</div>
+      <div class="grid" id="alphabetGrid"></div>
+    </section>
+
+    <section id="tab-quiz" class="card" style="display:none">
+      <div class="row">
+        <button id="playQuiz">Rejouer le signal</button>
+        <button id="skipQuiz">Passer</button>
+      </div>
+      <div class="morse-view" id="quizHint">Écoute et tape la lettre</div>
+      <input id="quizInput" placeholder="Ex: E" maxlength="8" autocomplete="off" autocapitalize="characters" />
+      <button id="checkQuiz" style="background:var(--accent);color:#0f172a">Valider</button>
+      <div class="status" id="quizStatus"></div>
+    </section>
+
+    <section id="tab-key" class="card" style="display:none">
+      <div class="muted">Appui court = point (.), appui long = trait (-). Sur iOS, le flash remplace la vibration navigateur.</div>
+      <button class="pad" id="keyPad">APPUYER (POINT / TRAIT)</button>
+      <div class="morse-view" id="keyBuffer"></div>
+      <div class="row">
+        <button id="validateKey">Valider lettre</button>
+        <button id="clearKey">Effacer</button>
+      </div>
+      <div class="big-char" id="decodedText">—</div>
+    </section>
+  </div>
+
+  <script>
+    const MORSE = {
+      A: ".-", B: "-...", C: "-.-.", D: "-..", E: ".", F: "..-.",
+      G: "--.", H: "....", I: "..", J: ".---", K: "-.-", L: ".-..",
+      M: "--", N: "-.", O: "---", P: ".--.", Q: "--.-", R: ".-.",
+      S: "...", T: "-", U: "..-", V: "...-", W: ".--", X: "-..-",
+      Y: "-.--", Z: "--..",
+      "0": "-----", "1": ".----", "2": "..---", "3": "...--", "4": "....-",
+      "5": ".....", "6": "-....", "7": "--...", "8": "---..", "9": "----."
+    };
+    const REV = Object.fromEntries(Object.entries(MORSE).map(([k, v]) => [v, k]));
+    const KEYS = Object.keys(MORSE);
+
+    let ctx = null, osc = null, gain = null;
+    async function ensureAudio() {
+      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === "suspended") await ctx.resume();
+    }
+    async function startTone() {
+      await ensureAudio();
+      if (osc) return;
+      osc = ctx.createOscillator();
+      gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = 650;
+      gain.gain.value = 0.18;
+      osc.connect(gain).connect(ctx.destination);
+      osc.start();
+      document.body.classList.add("flash");
+    }
+    function stopTone() {
+      document.body.classList.remove("flash");
+      if (osc) {
+        try { osc.stop(); osc.disconnect(); } catch {}
+        osc = null; gain = null;
+      }
+    }
+    async function tone(durationMs) {
+      await startTone();
+      if (navigator.vibrate) navigator.vibrate(durationMs);
+      await new Promise(res => setTimeout(res, durationMs));
+      stopTone();
+    }
+    async function playMorse(code) {
+      const dot = 90;
+      for (const ch of code) {
+        if (ch === ".") await tone(dot);
+        else if (ch === "-") await tone(dot * 3);
+        await new Promise(r => setTimeout(r, dot));
+      }
+    }
+
+    document.querySelectorAll(".tabs button").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll(".tabs button").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        ["learn", "quiz", "key"].forEach(t => {
+          document.getElementById("tab-" + t).style.display = (btn.dataset.tab === t) ? "flex" : "none";
+        });
+      };
+    });
+
+    let idx = 0;
+    const grid = document.getElementById("alphabetGrid");
+    function renderLearn() {
+      const ch = KEYS[idx];
+      document.getElementById("learnChar").textContent = ch;
+      document.getElementById("learnMorse").textContent = MORSE[ch];
+    }
+    KEYS.forEach((k, i) => {
+      const div = document.createElement("div");
+      div.className = "tile";
+      div.innerHTML = `<strong>${k}</strong><span>${MORSE[k]}</span>`;
+      div.onclick = () => { idx = i; renderLearn(); playMorse(MORSE[k]); };
+      grid.appendChild(div);
+    });
+    document.getElementById("prevChar").onclick = () => { idx = (idx - 1 + KEYS.length) % KEYS.length; renderLearn(); };
+    document.getElementById("nextChar").onclick = () => { idx = (idx + 1) % KEYS.length; renderLearn(); };
+    document.getElementById("playCurrent").onclick = () => playMorse(MORSE[KEYS[idx]]);
+    renderLearn();
+
+    let target = "E", score = 0;
+    function newQuiz() {
+      target = KEYS[Math.floor(Math.random() * 26)];
+      document.getElementById("quizInput").value = "";
+      document.getElementById("quizStatus").textContent = "";
+      document.getElementById("quizHint").textContent = "•••";
+      playMorse(MORSE[target]);
+    }
+    document.getElementById("playQuiz").onclick = () => playMorse(MORSE[target]);
+    document.getElementById("skipQuiz").onclick = () => {
+      document.getElementById("quizStatus").innerHTML = `<span class="err">C'était ${target} (${MORSE[target]})</span>`;
+      setTimeout(newQuiz, 1100);
+    };
+    document.getElementById("checkQuiz").onclick = () => {
+      const val = document.getElementById("quizInput").value.trim().toUpperCase();
+      const st = document.getElementById("quizStatus");
+      if (val === target) {
+        score += 10;
+        document.getElementById("score").textContent = "Score: " + score;
+        st.innerHTML = `<span class="ok">Bravo ! +10</span>`;
+        setTimeout(newQuiz, 800);
+      } else {
+        st.innerHTML = `<span class="err">Raté, c'était ${target} (${MORSE[target]})</span>`;
+      }
+    };
+    document.querySelector('[data-tab="quiz"]').addEventListener("click", newQuiz);
+
+    let downAt = 0, buffer = "", decoded = "";
+    const pad = document.getElementById("keyPad");
+    async function pressStart(e) {
+      e.preventDefault();
+      if (downAt) return;
+      downAt = performance.now();
+      await startTone();
+    }
+    function pressEnd() {
+      if (!downAt) return;
+      const dt = performance.now() - downAt;
+      downAt = 0;
+      stopTone();
+      buffer += dt < 220 ? "." : "-";
+      document.getElementById("keyBuffer").textContent = buffer;
+    }
+    pad.addEventListener("pointerdown", pressStart);
+    pad.addEventListener("pointerup", pressEnd);
+    pad.addEventListener("pointercancel", pressEnd);
+    pad.addEventListener("pointerleave", pressEnd);
+
+    function flushLetter() {
+      if (!buffer) return;
+      decoded += REV[buffer] || "?";
+      buffer = "";
+      document.getElementById("keyBuffer").textContent = "";
+      document.getElementById("decodedText").textContent = decoded;
+    }
+    document.getElementById("validateKey").onclick = flushLetter;
+    document.getElementById("clearKey").onclick = () => {
+      buffer = ""; decoded = "";
+      document.getElementById("keyBuffer").textContent = "";
+      document.getElementById("decodedText").textContent = "—";
+    };
+  </script>
+</body>
+</html>
